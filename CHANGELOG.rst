@@ -4,6 +4,9 @@ Change log
 Next version
 ~~~~~~~~~~~~
 
+0.31 (2026-12-05)
+~~~~~~~~~~~~~~~~~
+
 - Updated dependencies.
 - ``initializeEditors`` creates each editor only when its textarea comes near
   the viewport or receives focus, instead of all of them on page load. Pages
