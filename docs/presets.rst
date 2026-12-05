@@ -77,6 +77,11 @@ Here's the example:
 
     initializeEditors(createEditor, `[${marker}]`)
 
+``initializeEditors`` creates each editor only when its textarea comes near
+the viewport or receives focus, so pages with many editors stay fast. Pass
+``{ lazy: false }`` as the third argument to create all editors immediately,
+e.g. when other code expects them to exist right after the page has loaded.
+
 JavaScript Events
 -----------------
 

@@ -87,13 +87,55 @@ export function createTextareaEditor(textarea, extensions) {
   return editor
 }
 
-export function initializeEditors(create, selector) {
+/*
+ * Creates editors for all textareas matching the selector, now and when
+ * Django admin inlines add more. Editors are created when their textarea
+ * comes near the viewport or receives focus: pages with dozens of editors
+ * otherwise spend seconds creating editors nobody looks at. Textareas without
+ * an editor still submit their value. Pass `{ lazy: false }` to create all
+ * editors immediately.
+ */
+export function initializeEditors(create, selector, { lazy = true } = {}) {
+  const pending = new WeakSet()
+  const observer =
+    lazy && "IntersectionObserver" in window
+      ? new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) createEditor(entry.target)
+            }
+          },
+          // Start one viewport height early so that editors are usually
+          // ready before they scroll into view.
+          { rootMargin: "100% 0px" },
+        )
+      : null
+
+  function createEditor(el) {
+    if (!pending.has(el)) return null
+    pending.delete(el)
+    observer?.unobserve(el)
+    return create(el)
+  }
+
   function initializeEditor(container) {
     for (const el of container.querySelectorAll(selector)) {
-      if (!el.id.includes("__prefix__")) {
+      if (el.id.includes("__prefix__") || pending.has(el)) continue
+      pending.add(el)
+      if (observer) {
+        observer.observe(el)
+      } else {
         create(el)
       }
     }
+  }
+
+  if (observer) {
+    document.addEventListener("focusin", async (e) => {
+      if (!pending.has(e.target)) return
+      const editor = await createEditor(e.target)
+      editor?.commands.focus()
+    })
   }
 
   function initializeInlines() {

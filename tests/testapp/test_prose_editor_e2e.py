@@ -1184,3 +1184,61 @@ def test_codegen_helper(live_server):
 
     input("Press Enter when done with codegen...")
 """
+
+
+def _open_change_page_with_the_form_below_the_fold(page, live_server):
+    """Open the change page (the add page autofocuses the first field) with a
+    spacer several viewports high before the form."""
+    obj = ProseEditorModel.objects.create(description="<p>Initial</p>")
+    url = f"{live_server.url}/admin/testapp/proseeditormodel/{obj.pk}/change/"
+
+    def handle(route):
+        response = route.fetch()
+        body = response.text().replace(
+            '<div id="content-main">',
+            '<div style="height:5000px"></div><div id="content-main">',
+            1,
+        )
+        route.fulfill(response=response, body=body)
+
+    page.route(url, handle)
+    page.goto(url)
+    expect(page.locator("#id_description")).to_be_attached()
+    return obj
+
+
+@pytest.mark.django_db
+@pytest.mark.e2e
+def test_prose_editor_lazy_initialization_on_scroll(page, live_server):
+    """Editors are only created when their textarea comes near the viewport."""
+    _login(page, live_server)
+    obj = _open_change_page_with_the_form_below_the_fold(page, live_server)
+    expect(page.locator(".prose-editor")).to_have_count(0)
+
+    page.locator("#id_description").scroll_into_view_if_needed()
+    editor = page.locator(".prose-editor > .ProseMirror")
+    expect(editor).to_be_visible()
+    editor.click()
+    page.keyboard.press("ControlOrMeta+a")
+    page.keyboard.type("Created lazily")
+    _save(page)
+
+    obj.refresh_from_db()
+    assert obj.description == "<p>Created lazily</p>"
+
+
+@pytest.mark.django_db
+@pytest.mark.e2e
+def test_prose_editor_lazy_initialization_on_focus(page, live_server):
+    """Focusing a textarea without an editor creates it and focuses it."""
+    _login(page, live_server)
+    _open_change_page_with_the_form_below_the_fold(page, live_server)
+    expect(page.locator(".prose-editor")).to_have_count(0)
+
+    # Focus without scrolling, e.g. by tabbing into the field.
+    page.evaluate(
+        "document.getElementById('id_description').focus({preventScroll: true})"
+    )
+    editor = page.locator(".prose-editor > .ProseMirror")
+    expect(editor).to_be_attached()
+    expect(editor).to_be_focused()

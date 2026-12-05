@@ -5,6 +5,11 @@ Next version
 ~~~~~~~~~~~~
 
 - Updated dependencies.
+- ``initializeEditors`` creates each editor only when its textarea comes near
+  the viewport or receives focus, instead of all of them on page load. Pages
+  with many editors (e.g. content editor inlines) load much faster. Textareas
+  without an editor still submit their value. Pass ``{ lazy: false }`` as the
+  third argument to create all editors immediately.
 
 0.30 (2026-11-26)
 ~~~~~~~~~~~~~~~~~
