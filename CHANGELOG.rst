@@ -4,6 +4,9 @@ Change log
 Next version
 ~~~~~~~~~~~~
 
+0.32 (2026-12-09)
+~~~~~~~~~~~~~~~~~
+
 - Fixed the column headings of tabular inlines no longer lining up with the
   fields when the rows contain an editor.
 
