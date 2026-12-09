@@ -117,6 +117,21 @@ def test_prose_editor_menubar_sticks(page, live_server):
 
 @pytest.mark.django_db
 @pytest.mark.e2e
+def test_tabular_inline_columns_stay_aligned(page, live_server):
+    """Rows with an editor must stay table rows; otherwise each row becomes its
+    own table and the column headings no longer line up with the fields."""
+    _login(page, live_server)
+    page.goto(f"{live_server.url}/admin/testapp/inlineparentmodel/add/")
+
+    expect(page.locator("tr.form-row .prose-editor")).to_be_visible()
+
+    heading = page.locator(".tabular th.column-description").bounding_box()
+    cell = page.locator(".tabular tr.form-row td.field-description").first
+    assert heading["x"] == cell.bounding_box()["x"]
+
+
+@pytest.mark.django_db
+@pytest.mark.e2e
 def test_prose_editor_menubar_idle_opacity(page, live_server):
     """--prose-editor-menubar-idle-opacity hides the menubar without focus."""
     _login(page, live_server)

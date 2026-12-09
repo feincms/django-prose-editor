@@ -129,7 +129,8 @@ defined in `src/editor.css`. Don't add literal colours.
 
 - Django's admin sets `overflow: hidden` on `.form-row`, which breaks the
   sticky menubar; `src/editor.css` switches rows containing an editor to
-  `overflow: clip` plus `display: flow-root`.
+  `overflow: clip` plus `display: flow-root`. Tabular inline rows (`tr`) are
+  excluded: they must stay table rows to line up with the column headings.
 - The menubar shadow only shows while stuck, via a `scroll-state(stuck: top)`
   container query on the menubar's `::after` (Chromium only, progressive).
 - Before/after screenshots: a throwaway Playwright test in

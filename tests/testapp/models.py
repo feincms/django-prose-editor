@@ -194,3 +194,18 @@ class StyleLoomProseEditorModel(models.Model):
 
     def __str__(self):
         return self.description
+
+
+class InlineParentModel(models.Model):
+    name = models.CharField(max_length=100)
+
+    def __str__(self):
+        return self.name
+
+
+class InlineProseEditorModel(models.Model):
+    parent = models.ForeignKey(InlineParentModel, on_delete=models.CASCADE)
+    description = ProseEditorField()
+
+    def __str__(self):
+        return self.description

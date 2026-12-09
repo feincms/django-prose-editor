@@ -57,3 +57,13 @@ class FigureProseEditorModelAdmin(admin.ModelAdmin):
 @admin.register(models.StyleLoomProseEditorModel)
 class StyleLoomProseEditorModelAdmin(admin.ModelAdmin):
     pass
+
+
+class InlineProseEditorModelInline(admin.TabularInline):
+    model = models.InlineProseEditorModel
+    extra = 1
+
+
+@admin.register(models.InlineParentModel)
+class InlineParentModelAdmin(admin.ModelAdmin):
+    inlines = [InlineProseEditorModelInline]

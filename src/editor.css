@@ -52,8 +52,10 @@
 /* Django's admin sets overflow: hidden on .form-row, which makes the row the
  * scroll container of the sticky menubar, so the menubar never sticks.
  * overflow: clip clips the same way without creating a scroll container and
- * flow-root still contains the floats. */
-.form-row:has(.prose-editor) {
+ * flow-root still contains the floats. Rows of tabular inlines are table rows
+ * and have to stay that way, or the cells no longer line up with the column
+ * headings. */
+.form-row:not(tr):has(.prose-editor) {
   overflow: clip;
   display: flow-root;
 }
