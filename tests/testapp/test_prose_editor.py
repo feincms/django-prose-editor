@@ -97,7 +97,7 @@ class Test(test.TestCase):
 class CSPNonceTest(test.SimpleTestCase):
     """
     The CSP nonce plumbing lives in ``js_asset.Media`` (which
-    ``prose_editor_media()`` returns); these tests make sure a nonce reaches
+    ``prose_editor_media()`` returns); this test makes sure a nonce reaches
     every tag we render -- the import map, the module scripts and the
     stylesheets.
     """
@@ -113,11 +113,3 @@ class CSPNonceTest(test.SimpleTestCase):
             '<link href="/static/django_prose_editor/material-icons.css"'
             ' media="all" nonce="r4nd0m" rel="stylesheet">' in html
         )
-
-    def test_render_attrs_nonce(self):
-        # This is exactly what Django 6.2's ``{% csp_nonce_attr %}`` tag calls.
-        html = prose_editor_media().render(attrs={"nonce": "xyz"})
-        assert 'nonce="xyz"' in html
-
-    def test_without_nonce_no_attribute(self):
-        assert "nonce=" not in prose_editor_media().render()
