@@ -4,6 +4,8 @@ Change log
 Next version
 ~~~~~~~~~~~~
 
+- Updated dependencies.
+
 0.32 (2026-12-09)
 ~~~~~~~~~~~~~~~~~
 
