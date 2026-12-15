@@ -20,6 +20,10 @@ from testapp.models import (
 )
 
 
+# macOS has no End-of-line key binding; Cmd+Right moves to the end of the line.
+LINE_END = "Meta+ArrowRight" if sys.platform == "darwin" else "End"
+
+
 @pytest.mark.django_db
 @pytest.mark.e2e
 def test_prose_editor_admin_form(page, live_server):
@@ -287,7 +291,7 @@ def test_prose_editor_table_render_wrapper(page, live_server):
     )
     editor.locator("table").wait_for(state="visible", timeout=5000)
     editor.locator("td").first.click()
-    page.keyboard.press("End")
+    page.keyboard.press(LINE_END)
     page.keyboard.type("Cell")
     _save(page)
 
@@ -311,7 +315,7 @@ def test_prose_editor_table_render_wrapper_legacy_content(page, live_server):
     )
     editor = page.locator(".prose-editor > .ProseMirror")
     editor.locator("td").first.click()
-    page.keyboard.press("End")
+    page.keyboard.press(LINE_END)
     page.keyboard.type(" and new")
     _save(page)
 
@@ -544,7 +548,7 @@ def test_configurable_prose_editor_admin(page, live_server):
     editor.press("ControlOrMeta+Shift+b")  # Apply BlueBold with shortcut
 
     # Move cursor to end and add new paragraph
-    editor.press("End")
+    editor.press(LINE_END)
     editor.press("Enter")
     editor.press("Enter")
     page.wait_for_timeout(100)  # Wait for cursor positioning
@@ -795,7 +799,7 @@ def test_nodeclass_textclass(live_server, page):
     )
     # Refocusing the editor restores its selection asynchronously; move the
     # caret explicitly and wait for the selection before applying the mark.
-    page.get_by_role("textbox").press("End")
+    page.get_by_role("textbox").press(LINE_END)
     page.get_by_role("textbox").press(word_select_left)
     page.wait_for_function("() => window.getSelection().toString() === 'World'")
     page.locator("div").filter(has_text=re.compile(r"^default$")).click()
