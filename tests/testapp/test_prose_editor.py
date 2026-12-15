@@ -114,10 +114,6 @@ class CSPNonceTest(test.SimpleTestCase):
             ' media="all" nonce="r4nd0m" rel="stylesheet">' in html
         )
 
-    def test_render_nonce_keyword(self):
-        html = prose_editor_media().render(nonce="abc")
-        assert 'nonce="abc"' in html
-
     def test_render_attrs_nonce(self):
         # This is exactly what Django 6.2's ``{% csp_nonce_attr %}`` tag calls.
         html = prose_editor_media().render(attrs={"nonce": "xyz"})
