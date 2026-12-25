@@ -93,6 +93,38 @@ Table          <table>, <tr>,          rowspan, colspan
                <div> (renderWrapper)   <div> (renderWrapper)
 ============== ======================= ============================
 
+Migrating Existing Tables for ``renderWrapper``
+-----------------------------------------------
+
+After enabling ``{"Table": {"renderWrapper": True}}``, newly saved tables are
+wrapped in ``<div class="tableWrapper">``, while existing database rows remain
+unwrapped. Use :func:`django_prose_editor.migrations.wrap_tables` in a data
+migration to wrap existing top-level ``<table>`` elements without touching
+already-wrapped or nested tables:
+
+.. code-block:: python
+
+    from django.db import migrations
+
+    from django_prose_editor.migrations import wrap_tables
+
+
+    def wrap_existing_tables(apps, schema_editor):
+        Article = apps.get_model("blog", "Article")
+        for article in Article.objects.iterator():
+            updated = wrap_tables(article.body)
+            if updated != article.body:
+                article.body = updated
+                article.save(update_fields=["body"])
+
+
+    class Migration(migrations.Migration):
+        dependencies = [("blog", "0001_initial")]
+
+        operations = [
+            migrations.RunPython(wrap_existing_tables, migrations.RunPython.noop),
+        ]
+
 Custom Sanitization
 -------------------
 
