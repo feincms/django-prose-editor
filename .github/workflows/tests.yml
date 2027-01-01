@@ -5,6 +5,8 @@ on:
     branches:
       - main
   pull_request:
+  # Started by js-build.yml after it has committed rebuilt assets
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}

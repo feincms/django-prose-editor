@@ -5,6 +5,10 @@ on:
     branches:
       - main
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
@@ -14,9 +18,19 @@ jobs:
   build:
     name: Build and verify
     runs-on: ubuntu-latest
+    outputs:
+      rebuilt: ${{ steps.rebuilt.outputs.rebuilt }}
+    env:
+      # Dependabot only updates package.json and yarn.lock. The commit-assets job
+      # adds the rebuilt assets to its pull requests.
+      IS_DEPENDABOT_NPM: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/npm_and_yarn/') }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The assets are committed to Dependabot's branch, so build exactly that
+          # branch and not its merge with main (the default, used otherwise).
+          ref: ${{ env.IS_DEPENDABOT_NPM == 'true' && github.event.pull_request.head.sha || '' }}
 
       - name: Set up Node.js and Yarn via mise
         uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
@@ -34,6 +48,69 @@ jobs:
       - name: Build
         run: yarn prod
 
-      - name: Verify no uncommitted changes
+      - name: Create a patch with the rebuilt assets
+        id: rebuilt
+        if: env.IS_DEPENDABOT_NPM == 'true'
         run: |
-          git diff --exit-code django_prose_editor/static/
+          git add --all django_prose_editor/static/
+          if ! git diff --cached --quiet; then
+            git diff --cached --binary > "$RUNNER_TEMP/assets.patch"
+            echo "rebuilt=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the patch
+        if: steps.rebuilt.outputs.rebuilt == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assets-patch
+          path: ${{ runner.temp }}/assets.patch
+          retention-days: 1
+
+      - name: Verify no uncommitted changes
+        if: env.IS_DEPENDABOT_NPM != 'true'
+        run: |
+          git add --all django_prose_editor/static/
+          git diff --cached --exit-code --stat
+
+  # Separate from the build because this job may write to the repository: it must
+  # never install or run any npm packages.
+  commit-assets:
+    name: Commit rebuilt assets
+    needs: build
+    if: needs.build.outputs.rebuilt == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: assets-patch
+          path: ${{ runner.temp }}
+
+      # "[dependabot skip]" lets Dependabot still rebase the branch, replacing
+      # this commit. The push fails if the branch has moved in the meantime.
+      - name: Commit and push
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          git apply --index --include='django_prose_editor/static/*' "$RUNNER_TEMP/assets.patch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Rebuild the assets [dependabot skip]"
+          git push origin "HEAD:refs/heads/$HEAD_REF"
+
+      # Pushes made with GITHUB_TOKEN do not start any workflows.
+      - name: Run the checks for the new commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          gh workflow run js-build.yml --ref "$HEAD_REF"
+          gh workflow run tests.yml --ref "$HEAD_REF"
