@@ -319,3 +319,207 @@ class ConfigFunctionsTestCase(TestCase):
 
 
 process_path_ext = html_tags(tags=["kbd"])
+
+
+def process_user_attribute_filter(config, shared_config):
+    """Custom processor that installs an ``attribute_filter`` of its own."""
+
+    def attribute_filter(tag, attr, value):
+        if attr == "title" and value == "drop-me":
+            return None
+        if attr == "style":
+            return value.replace("color: red", "color: blue")
+        return value
+
+    shared_config.setdefault("attributes", {}).setdefault("p", set()).add("title")
+    shared_config["attribute_filter"] = attribute_filter
+
+
+class StyleLoomSanitizationTestCase(TestCase):
+    """StyleLoom sanitization must keep only the configured CSS properties."""
+
+    table_extensions = {
+        "Table": True,
+        "TableRow": True,
+        "TableHeader": True,
+        "TableCell": True,
+        "StyleLoom": {
+            "properties": {
+                "width": {"title": "Width", "types": ["table"]},
+                "background-color": {"title": "Background", "types": ["tableCell"]},
+                "border-style": {
+                    "title": "Border style",
+                    "types": ["table", "tableCell"],
+                    "enum": ["solid", "dashed"],
+                },
+            }
+        },
+    }
+
+    def test_per_tag_isolation(self):
+        """A property allowed on one tag is stripped from another."""
+        sanitize = create_sanitizer(self.table_extensions)
+        html = (
+            '<table style="width: 100%; background-color: #fff">'
+            "<tbody><tr>"
+            '<td style="width: 100%; background-color: #f0f0f0">x</td>'
+            "</tr></tbody></table>"
+        )
+        cleaned = sanitize(html)
+        assert 'style="width: 100%"' in cleaned
+        assert 'style="background-color: #f0f0f0"' in cleaned
+        assert "background-color: #fff" not in cleaned
+        td_style = cleaned.split("<td", 1)[1].split(">", 1)[0]
+        assert "width" not in td_style
+        assert "background-color: #f0f0f0" in td_style
+
+    def test_drop_empty_style_attribute(self):
+        """Disallowed declarations must not leave an empty style attribute."""
+        sanitize = create_sanitizer(
+            {"StyleLoom": {"properties": {"max-width": {"types": ["paragraph"]}}}}
+        )
+        assert sanitize('<p style="position: fixed; z-index: 9999">x</p>') == "<p>x</p>"
+
+    def test_enum_constraint(self):
+        """Configured enum values are kept and other values are dropped."""
+        sanitize = create_sanitizer(self.table_extensions)
+        assert (
+            sanitize('<table style="border-style: solid"><tbody></tbody></table>')
+            == '<table style="border-style: solid"><tbody></tbody></table>'
+        )
+        assert (
+            sanitize('<table style="border-style: dotted"><tbody></tbody></table>')
+            == "<table><tbody></tbody></table>"
+        )
+        mixed = sanitize(
+            '<table style="border-style: dashed; width: 50%"><tbody></tbody></table>'
+        )
+        assert "border-style: dashed" in mixed
+        assert "width: 50%" in mixed
+
+    def test_allowed_styleloom_values_survive(self):
+        """Configured properties keep ordinary lengths and colors."""
+        sanitize = create_sanitizer(
+            {
+                "TextStyle": True,
+                "StyleLoom": {
+                    "properties": {
+                        "font-size": {"types": ["textStyle"]},
+                        "max-width": {"types": ["paragraph"]},
+                    }
+                },
+            }
+        )
+        html = (
+            '<p style="max-width: 40em">Hello '
+            '<span style="font-size: 0.85em">small</span></p>'
+        )
+        assert sanitize(html) == html
+
+    def test_adversarial_css_is_stripped(self):
+        """Malformed or dangerous CSS must not survive StyleLoom sanitization."""
+        sanitize = create_sanitizer(
+            {
+                "StyleLoom": {
+                    "properties": {"background-color": {"types": ["paragraph"]}}
+                }
+            }
+        )
+        assert (
+            sanitize('<p style="BACKGROUND-COLOR: #f0f0f0">x</p>')
+            == '<p style="background-color: #f0f0f0">x</p>'
+        )
+        assert (
+            sanitize('<p style=";; background-color: #f0f0f0 ;; ;">x</p>')
+            == '<p style="background-color: #f0f0f0">x</p>'
+        )
+
+        rejected = [
+            '<p style="bg/*x*/: red">x</p>',
+            '<p style="background-color: url(/*x*/x)">x</p>',
+            '<p style="background-color: url(https://evil.example/x)">x</p>',
+            '<p style="background-color: expression(alert(1))">x</p>',
+            '<p style="background-color: javascript:alert(1)">x</p>',
+            r'<p style="background-color: \75rl(x)">x</p>',
+        ]
+        for html in rejected:
+            cleaned = sanitize(html)
+            assert cleaned == "<p>x</p>", html
+            assert "style=" not in cleaned
+            assert "url(" not in cleaned
+            assert "expression(" not in cleaned
+            assert "javascript:" not in cleaned
+
+    def test_text_align_keeps_unrestricted_paragraph_styles(self):
+        """TextAlign still allows its own paragraph styles beside StyleLoom."""
+        sanitize = create_sanitizer(
+            {
+                "TextAlign": True,
+                "StyleLoom": {"properties": {"max-width": {"types": ["paragraph"]}}},
+            }
+        )
+        html = '<p style="text-align: center; max-width: 40em">x</p>'
+        assert sanitize(html) == html
+
+    def test_color_and_highlight_keep_existing_styles(self):
+        """Color, TextStyle and Highlight keep the styles they already emit."""
+        sanitize = create_sanitizer(
+            {
+                "TextStyle": True,
+                "Color": True,
+                "Highlight": True,
+                "StyleLoom": {
+                    "properties": {
+                        "font-size": {"types": ["textStyle"]},
+                        "max-width": {"types": ["paragraph"]},
+                    }
+                },
+            }
+        )
+        html = (
+            '<p><span style="color: #ff0000">red</span>'
+            '<mark data-color="#ff0" style="background-color: #ff0;'
+            ' color: inherit">x</mark></p>'
+        )
+        assert sanitize(html) == html
+
+        highlight_only = create_sanitizer({"Highlight": True})
+        highlight_html = (
+            '<p><mark data-color="#ff0" style="background-color: #ff0;'
+            ' color: inherit">x</mark></p>'
+        )
+        assert highlight_only(highlight_html) == highlight_html
+
+    @override_settings(
+        DJANGO_PROSE_EDITOR_EXTENSIONS=[
+            {
+                "js": [],
+                "extensions": {"UserFilter": process_user_attribute_filter},
+            }
+        ]
+    )
+    def test_user_attribute_filter_is_preserved(self):
+        """StyleLoom filtering composes with a user-supplied attribute_filter."""
+        sanitize = create_sanitizer(
+            {
+                "UserFilter": True,
+                "StyleLoom": {"properties": {"max-width": {"types": ["paragraph"]}}},
+            }
+        )
+        html = (
+            '<p title="drop-me" style="color: red; max-width: 40em; '
+            'position: fixed">x</p>'
+        )
+        assert sanitize(html) == '<p style="max-width: 40em">x</p>'
+
+    def test_bluebold_unrestricted_style_is_preserved(self):
+        """Custom extensions that allow style keep that permission."""
+        sanitize = create_sanitizer(
+            {
+                "Bold": True,
+                "BlueBold": True,
+                "StyleLoom": {"properties": {"max-width": {"types": ["paragraph"]}}},
+            }
+        )
+        html = '<p><strong class="blue-bold-text" style="color: blue;">x</strong></p>'
+        assert sanitize(html) == html

@@ -4,6 +4,8 @@ Change log
 Next version
 ~~~~~~~~~~~~
 
+- Restricted StyleLoom sanitization to the configured CSS properties and
+  optional ``enum`` values, instead of allowing arbitrary inline CSS.
 - Updated dependencies.
 
 0.32 (2026-12-09)
