@@ -40,6 +40,11 @@ You might have to prepend `mise x --` for this to work.
 
 The tests run against the compiled JavaScript in `django_prose_editor/static/`, not the source files.
 
+Dependabot's npm pull requests only change `package.json` and `yarn.lock`. The
+`commit-assets` job in `.github/workflows/js-build.yml` commits the rebuilt
+assets to them and starts the build check and the tests again for that commit.
+Only those later runs test the updated packages.
+
 ## Documentation
 
 Documentation is written in ReStructuredText (`.rst`) format in the `docs/` directory.
