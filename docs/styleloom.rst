@@ -79,4 +79,6 @@ Multiple properties on the same element are merged into a single ``style`` attri
 Sanitization
 ------------
 
-``StyleLoom`` needs to be added to ``EXTENSION_MAPPING`` or the ``DJANGO_PROSE_EDITOR_EXTENSIONS`` setting for server-side sanitization. The processor reads the ``properties`` configuration and allows ``style`` on the relevant HTML tags. For ``"textStyle"`` properties it also allows ``<span>`` as a tag.
+``StyleLoom`` needs to be added to ``EXTENSION_MAPPING`` or the ``DJANGO_PROSE_EDITOR_EXTENSIONS`` setting for server-side sanitization. The processor reads the ``properties`` configuration and allows ``style`` on the relevant HTML tags, restricted to those CSS properties. When a property defines ``enum``, only the listed values are kept. Other declarations, including unsafe or malformed CSS, are removed; if nothing remains, the ``style`` attribute is dropped. For ``"textStyle"`` properties it also allows ``<span>`` as a tag.
+
+If another enabled extension already allows unrestricted ``style`` on the same tag — for example ``TextAlign``, ``Color``, ``TextStyle`` or ``Highlight`` — that broader permission is preserved.

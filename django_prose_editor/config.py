@@ -5,6 +5,7 @@ This module provides a way to define editor extensions and generate
 corresponding sanitization rules for server-side HTML cleaning.
 """
 
+import re
 import warnings
 from typing import Any
 
@@ -244,12 +245,19 @@ def process_class_loom(config, shared_config):
             add_tags_and_attributes(shared_config, [], {tag: ["class"] for tag in tags})
 
 
-def process_style_loom(config, shared_config):
-    """Process StyleLoom extension configuration."""
-    if not isinstance(config, dict) or "properties" not in config:
-        return
+# StyleLoom records allowed CSS properties here until sanitization is finalized.
+_STYLE_LOOM_STYLES = "_style_loom_styles"
 
-    # Map ProseMirror node/mark types to their HTML tags
+_CSS_PROPERTY_RE = re.compile(r"^-?[a-z]+(?:-[a-z0-9]+)*$")
+_UNSAFE_CSS_RE = re.compile(
+    r"url\s*\(|expression\s*\(|javascript\s*:|vbscript\s*:|"
+    r"-moz-binding|behavior\s*:|@import|/\*|\*/|\\|[\x00-\x1f<>{}]",
+    re.IGNORECASE,
+)
+
+
+def _style_loom_html_tags(pm_type):
+    """Map a StyleLoom ProseMirror type to the HTML tags it renders as."""
     type_tags = {
         "paragraph": ["p"],
         "heading": ["h1", "h2", "h3", "h4", "h5", "h6"],
@@ -273,16 +281,128 @@ def process_style_loom(config, shared_config):
         "highlight": ["mark"],
         "textStyle": ["span"],
     }
+    return type_tags.get(pm_type, [])
 
-    for prop_config in config["properties"].values():
+
+def _merge_style_loom_property(styles, tag, css_property, enum):
+    """Record an allowed CSS property, widening enum constraints when needed."""
+    tag_styles = styles.setdefault(tag, {})
+    if css_property not in tag_styles:
+        tag_styles[css_property] = set(enum) if enum else None
+        return
+    if tag_styles[css_property] is None or not enum:
+        # An unconstrained allowance covers any later enum restriction.
+        tag_styles[css_property] = None
+        return
+    tag_styles[css_property].update(enum)
+
+
+def process_style_loom(config, shared_config):
+    """Process StyleLoom extension configuration."""
+    if not isinstance(config, dict) or "properties" not in config:
+        return
+
+    styles = shared_config.setdefault(_STYLE_LOOM_STYLES, {})
+
+    for raw_property, prop_config in config["properties"].items():
+        if not isinstance(raw_property, str) or not isinstance(prop_config, dict):
+            continue
+        css_property = raw_property.strip().lower()
+        if not _CSS_PROPERTY_RE.match(css_property):
+            continue
+        enum = prop_config.get("enum")
+        if enum is not None:
+            enum = [str(value) for value in enum]
+
         for pm_type in prop_config.get("types", []):
+            tags = _style_loom_html_tags(pm_type)
+            if not tags:
+                continue
             if pm_type == "textStyle":
                 add_tags_and_attributes(shared_config, ["span"], {"span": ["style"]})
-            elif pm_type in type_tags:
-                tags = type_tags[pm_type]
+            else:
                 add_tags_and_attributes(
                     shared_config, [], {tag: ["style"] for tag in tags}
                 )
+            for tag in tags:
+                _merge_style_loom_property(styles, tag, css_property, enum)
+
+
+def _css_value_allowed(value, enum):
+    """Return whether a CSS value is safe and, if configured, in ``enum``."""
+    if not value or _UNSAFE_CSS_RE.search(value):
+        return False
+    if enum is None:
+        return True
+    lowered = value.lower()
+    return any(lowered == allowed.lower() for allowed in enum)
+
+
+def filter_style_loom_style(value, allowed_properties):
+    """
+    Keep only configured StyleLoom declarations from an inline ``style`` value.
+
+    Property names are matched case-insensitively. Declarations with unknown
+    properties, disallowed ``enum`` values, or unsafe CSS are dropped. Returns
+    ``None`` when nothing remains so the empty ``style`` attribute can be removed.
+    """
+    kept = []
+    for raw_declaration in value.split(";"):
+        declaration = raw_declaration.strip()
+        if not declaration or ":" not in declaration:
+            continue
+        raw_property, _, raw_value = declaration.partition(":")
+        css_property = raw_property.strip().lower()
+        css_value = raw_value.strip()
+        if css_property not in allowed_properties:
+            continue
+        if not _CSS_PROPERTY_RE.match(css_property):
+            continue
+        if not _css_value_allowed(css_value, allowed_properties[css_property]):
+            continue
+        kept.append(f"{css_property}: {css_value}")
+    if not kept:
+        return None
+    return "; ".join(kept)
+
+
+def _tags_allowing_style(nh3_config):
+    """Return tags that already allow the ``style`` attribute."""
+    return {
+        tag
+        for tag, attributes in nh3_config["attributes"].items()
+        if "style" in attributes
+    }
+
+
+def finalize_style_loom_styles(nh3_config, unrestricted_style_tags):
+    """
+    Restrict StyleLoom ``style`` attributes to the configured CSS properties.
+
+    Tags that another extension already allowed ``style`` on keep that broader
+    permission. An existing ``attribute_filter`` is wrapped rather than replaced.
+    """
+    styles = nh3_config.pop(_STYLE_LOOM_STYLES, None)
+    if not styles:
+        return
+
+    existing_filter = nh3_config.get("attribute_filter")
+    unrestricted = set(unrestricted_style_tags)
+    allow_all_styles = "*" in unrestricted
+
+    def attribute_filter(tag, attr, value):
+        if existing_filter is not None:
+            value = existing_filter(tag, attr, value)
+            if value is None:
+                return None
+        if attr != "style" or allow_all_styles or tag in unrestricted:
+            return value
+        allowed_properties = styles.get(tag)
+        if allowed_properties is None:
+            return value
+        return filter_style_loom_style(value, allowed_properties)
+
+    nh3_config["attribute_filter"] = attribute_filter
 
 
 def process_node_class(config, shared_config):
@@ -530,10 +650,21 @@ def allowlist_from_extensions(
     for group in extensions:
         processors |= group["extensions"]
 
+    # Run the built-in StyleLoom processor last so tags that already allow
+    # ``style`` from other extensions can keep that broader permission.
+    # A custom processor registered as ``StyleLoom`` is not deferred.
+    deferred_style_loom = []
     for extension, config in expanded.items():
         processor = processors[extension]
         if isinstance(processor, str):
             processor = processors[extension] = import_string(processor)
+        if processor is process_style_loom:
+            deferred_style_loom.append((processor, config))
+            continue
+        processor(config, nh3_config)
+
+    unrestricted_style_tags = _tags_allowing_style(nh3_config)
+    for processor, config in deferred_style_loom:
         processor(config, nh3_config)
 
     # nh3 panics when a tag's class attribute is both allowed outright and
@@ -542,5 +673,7 @@ def allowlist_from_extensions(
         for tag, attributes in nh3_config["attributes"].items():
             if "class" in attributes:
                 allowed_classes.pop(tag, None)
+
+    finalize_style_loom_styles(nh3_config, unrestricted_style_tags)
 
     return nh3_config
