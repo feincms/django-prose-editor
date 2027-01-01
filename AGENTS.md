@@ -43,7 +43,8 @@ The tests run against the compiled JavaScript in `django_prose_editor/static/`, 
 Dependabot's npm pull requests only change `package.json` and `yarn.lock`. The
 `commit-assets` job in `.github/workflows/js-build.yml` commits the rebuilt
 assets to them and starts the build check and the tests again for that commit.
-Only those later runs test the updated packages.
+Only those later runs test the updated packages. GitHub also asks for an approval
+to run the workflows; this can be ignored, it only runs the same checks twice.
 
 ## Documentation
 

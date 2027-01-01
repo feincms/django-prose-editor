@@ -105,7 +105,9 @@ jobs:
           git commit -m "Rebuild the assets [dependabot skip]"
           git push origin "HEAD:refs/heads/$HEAD_REF"
 
-      # Pushes made with GITHUB_TOKEN do not start any workflows.
+      # GitHub holds the pull request's own runs for commits pushed with
+      # GITHUB_TOKEN until someone approves them. Runs started here don't need an
+      # approval, so the approval prompt on the pull request can be ignored.
       - name: Run the checks for the new commit
         env:
           GH_TOKEN: ${{ github.token }}
