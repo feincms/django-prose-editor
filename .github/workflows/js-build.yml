@@ -93,6 +93,28 @@ jobs:
           name: assets-patch
           path: ${{ runner.temp }}
 
+      # Add "Updated dependencies." below "Next version", unless it's there already.
+      - name: Update the change log
+        shell: python
+        run: |
+          import re
+          from pathlib import Path
+
+          path = Path("CHANGELOG.rst")
+          entry = "- Updated dependencies."
+          changelog = path.read_text(encoding="utf-8")
+          match = re.search(
+              r"^Next version\n~+\n(.*?)(?=^[^\n]+\n~+\n|\Z)", changelog, re.M | re.S
+          )
+          if not match:
+              print("::warning::No 'Next version' section in CHANGELOG.rst")
+          elif entry not in match[1].splitlines():
+              entries = "\n".join(filter(None, [match[1].strip("\n"), entry]))
+              path.write_text(
+                  f"{changelog[:match.start(1)]}\n{entries}\n\n{changelog[match.end(1):]}",
+                  encoding="utf-8",
+              )
+
       # "[dependabot skip]" lets Dependabot still rebase the branch, replacing
       # this commit. The push fails if the branch has moved in the meantime.
       - name: Commit and push
@@ -100,6 +122,7 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: |
           git apply --index --include='django_prose_editor/static/*' "$RUNNER_TEMP/assets.patch"
+          git add CHANGELOG.rst
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "Rebuild the assets [dependabot skip]"
