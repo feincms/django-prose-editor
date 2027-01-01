@@ -4,6 +4,7 @@ from django.test import TestCase, override_settings
 from js_asset import static_lazy
 
 from django_prose_editor.config import (
+    add_tags_and_attributes,
     allowlist_from_extensions,
     check_legacy_dependencies,
     expand_extensions,
@@ -321,6 +322,11 @@ class ConfigFunctionsTestCase(TestCase):
 process_path_ext = html_tags(tags=["kbd"])
 
 
+def process_custom_style_loom(config, shared_config):
+    """Override processor used to verify ``StyleLoom`` can be replaced."""
+    add_tags_and_attributes(shared_config, ["kbd"], {"kbd": ["style"]})
+
+
 def process_user_attribute_filter(config, shared_config):
     """Custom processor that installs an ``attribute_filter`` of its own."""
 
@@ -401,7 +407,6 @@ class StyleLoomSanitizationTestCase(TestCase):
         """Configured properties keep ordinary lengths and colors."""
         sanitize = create_sanitizer(
             {
-                "TextStyle": True,
                 "StyleLoom": {
                     "properties": {
                         "font-size": {"types": ["textStyle"]},
@@ -415,6 +420,18 @@ class StyleLoomSanitizationTestCase(TestCase):
             '<span style="font-size: 0.85em">small</span></p>'
         )
         assert sanitize(html) == html
+
+    def test_textstyle_styleloom_filters_span_styles(self):
+        """StyleLoom textStyle filtering applies to span without TextStyle."""
+        sanitize = create_sanitizer(
+            {
+                "StyleLoom": {
+                    "properties": {"font-size": {"types": ["textStyle"]}},
+                },
+            }
+        )
+        html = '<p><span style="font-size: 0.85em; position: fixed">small</span></p>'
+        assert sanitize(html) == '<p><span style="font-size: 0.85em">small</span></p>'
 
     def test_adversarial_css_is_stripped(self):
         """Malformed or dangerous CSS must not survive StyleLoom sanitization."""
@@ -523,3 +540,18 @@ class StyleLoomSanitizationTestCase(TestCase):
         )
         html = '<p><strong class="blue-bold-text" style="color: blue;">x</strong></p>'
         assert sanitize(html) == html
+
+    @override_settings(
+        DJANGO_PROSE_EDITOR_EXTENSIONS=[
+            {
+                "js": [],
+                "extensions": {"StyleLoom": process_custom_style_loom},
+            }
+        ]
+    )
+    def test_custom_styleloom_processor_override_is_respected(self):
+        """A custom StyleLoom processor is used instead of the built-in one."""
+        sanitize = create_sanitizer({"StyleLoom": True})
+        html = '<p><kbd style="position: fixed">x</kbd></p>'
+        assert sanitize(html) == html
+        assert sanitize('<p style="max-width: 40em">x</p>') == "<p>x</p>"

@@ -650,21 +650,22 @@ def allowlist_from_extensions(
     for group in extensions:
         processors |= group["extensions"]
 
-    # Run StyleLoom last so tags that already allow ``style`` from other
-    # extensions can keep that broader permission.
+    # Run the built-in StyleLoom processor last so tags that already allow
+    # ``style`` from other extensions can keep that broader permission.
+    # A custom processor registered as ``StyleLoom`` is not deferred.
     deferred_style_loom = []
     for extension, config in expanded.items():
         processor = processors[extension]
         if isinstance(processor, str):
             processor = processors[extension] = import_string(processor)
-        if extension == "StyleLoom" or processor is process_style_loom:
-            deferred_style_loom.append(config)
+        if processor is process_style_loom:
+            deferred_style_loom.append((processor, config))
             continue
         processor(config, nh3_config)
 
     unrestricted_style_tags = _tags_allowing_style(nh3_config)
-    for config in deferred_style_loom:
-        process_style_loom(config, nh3_config)
+    for processor, config in deferred_style_loom:
+        processor(config, nh3_config)
 
     # nh3 panics when a tag's class attribute is both allowed outright and
     # restricted to some values. Allowing it outright already covers them.
